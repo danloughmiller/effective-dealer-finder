@@ -9,8 +9,26 @@ class EffectiveDealerImport {
     const NONCE_EXECUTE = 'effdf_import_execute';
     const TRANSIENT_KEY = 'effdf_import_csv_';
 
+    const TAX_PREFIX = 'tax__';
+
+    /** Taxonomies registered for the dealer post type (slug => WP_Taxonomy) */
+    private function dealerTaxonomies(): array {
+        $taxonomies = get_object_taxonomies( 'dealer', 'objects' );
+        return array_filter( $taxonomies, function( $tax ) {
+            return ! empty( $tax->show_ui );
+        } );
+    }
+
     /** Known plugin fields available for mapping */
     private function mappableFields(): array {
+        $fields = $this->baseFields();
+        foreach ( $this->dealerTaxonomies() as $slug => $tax ) {
+            $fields[ self::TAX_PREFIX . $slug ] = 'Taxonomy: ' . $tax->labels->name;
+        }
+        return $fields;
+    }
+
+    private function baseFields(): array {
         return [
             ''                   => '— Skip —',
             'title'              => 'Dealer Name (Title)',
@@ -189,6 +207,22 @@ class EffectiveDealerImport {
                 <label><input type="radio" name="effdf_duplicates" value="create"> Create new (allow duplicates)</label>
             </fieldset>
 
+            <?php if ( $this->dealerTaxonomies() ) : ?>
+            <h3>Taxonomy Terms</h3>
+            <fieldset>
+                <p>
+                    <label>Multiple terms in one cell are separated by
+                        <select name="effdf_tax_delimiter">
+                            <option value=",">comma ( , )</option>
+                            <option value="|">pipe ( | )</option>
+                            <option value=";">semicolon ( ; )</option>
+                        </select>
+                    </label>
+                </p>
+                <label><input type="checkbox" name="effdf_tax_create" value="1" checked> Create terms that don't exist yet</label>
+            </fieldset>
+            <?php endif; ?>
+
             <h3>Preview <small style="font-weight:normal;font-size:13px;">(first 20 rows)</small></h3>
             <div style="overflow-x:auto;">
             <table class="widefat effdf-preview-table">
@@ -253,6 +287,10 @@ class EffectiveDealerImport {
         $map            = $_POST['effdf_map'] ?? [];          // col_index => field_key
         $dup_handling   = sanitize_key( $_POST['effdf_duplicates'] ?? 'skip' );
         $debug          = ! empty( $_POST['effdf_debug'] );
+        $tax_create     = ! empty( $_POST['effdf_tax_create'] );
+        $tax_delimiter  = wp_unslash( $_POST['effdf_tax_delimiter'] ?? ',' );
+        if ( ! in_array( $tax_delimiter, [ ',', '|', ';' ], true ) ) $tax_delimiter = ',';
+        $valid_taxonomies = array_keys( $this->dealerTaxonomies() );
         $existing_titles = $this->getExistingTitles(); // title => post_id
 
         $counts = [ 'imported' => 0, 'skipped' => 0, 'overwritten' => 0, 'geocode_failed' => 0, 'errors' => [] ];
@@ -261,11 +299,19 @@ class EffectiveDealerImport {
         foreach ( $rows as $row_num => $row ) {
             $meta   = [];
             $title  = '';
+            $terms  = []; // taxonomy slug => [ term names ]
 
             foreach ( $map as $col_index => $field_key ) {
                 $field_key = sanitize_key( $field_key );
                 $value     = trim( $row[ (int) $col_index ] ?? '' );
                 if ( $field_key === '' ) continue;
+                if ( strpos( $field_key, self::TAX_PREFIX ) === 0 ) {
+                    $taxonomy = substr( $field_key, strlen( self::TAX_PREFIX ) );
+                    if ( ! in_array( $taxonomy, $valid_taxonomies, true ) || $value === '' ) continue;
+                    $names = array_filter( array_map( 'trim', explode( $tax_delimiter, $value ) ), 'strlen' );
+                    $terms[ $taxonomy ] = array_unique( array_merge( $terms[ $taxonomy ] ?? [], $names ) );
+                    continue;
+                }
                 if ( $field_key === 'title' ) {
                     $title = sanitize_text_field( $value );
                 } else {
@@ -364,6 +410,21 @@ class EffectiveDealerImport {
                 update_post_meta( $saved_id, $key, sanitize_text_field( $value ) );
             }
 
+            foreach ( $terms as $taxonomy => $names ) {
+                $term_ids = $this->resolveTerms( $taxonomy, $names, $tax_create, $term_notes );
+                foreach ( $term_notes as $note ) {
+                    $counts['errors'][] = "Row " . ( $row_num + 1 ) . " ($title): $note";
+                }
+                if ( $debug ) {
+                    $debug_log[ $row_num ]['notes'][] = "Terms for $taxonomy: " . implode( ', ', $names ) . ' → IDs [' . implode( ', ', $term_ids ) . ']';
+                    foreach ( $term_notes as $note ) $debug_log[ $row_num ]['notes'][] = $note;
+                }
+                if ( $term_ids ) {
+                    // Replaces existing terms in this taxonomy, so re-imports/overwrites stay in sync with the CSV
+                    wp_set_object_terms( $saved_id, $term_ids, $taxonomy );
+                }
+            }
+
             if ( $post_id && $dup_handling === 'overwrite' ) {
                 $counts['overwritten']++;
                 if ( $debug ) $debug_log[ $row_num ]['action'] = "overwritten (post ID $saved_id)";
@@ -435,6 +496,32 @@ class EffectiveDealerImport {
     // Helpers
     // -------------------------------------------------------------------------
 
+    /**
+     * Resolve term names/slugs to term IDs for a taxonomy, optionally creating missing ones.
+     * Problems are returned via $notes.
+     */
+    private function resolveTerms( string $taxonomy, array $names, bool $create, &$notes = [] ): array {
+        $notes = [];
+        $ids   = [];
+        foreach ( $names as $name ) {
+            $name     = sanitize_text_field( $name );
+            $existing = term_exists( $name, $taxonomy );
+            if ( ! $existing ) {
+                if ( ! $create ) {
+                    $notes[] = "Term \"$name\" not found in $taxonomy — not assigned.";
+                    continue;
+                }
+                $existing = wp_insert_term( $name, $taxonomy );
+                if ( is_wp_error( $existing ) ) {
+                    $notes[] = "Could not create term \"$name\" in $taxonomy: " . $existing->get_error_message();
+                    continue;
+                }
+            }
+            $ids[] = (int) ( is_array( $existing ) ? $existing['term_id'] : $existing );
+        }
+        return array_values( array_unique( $ids ) );
+    }
+
     /** Parse a CSV file path into an array of rows */
     private function parseCsv( string $filepath ) {
         if ( ( $handle = fopen( $filepath, 'r' ) ) === false ) {
@@ -501,7 +588,14 @@ class EffectiveDealerImport {
             'lng'          => 'dealer_longitude',
             'longitude'    => 'dealer_longitude',
         ];
-        return $map[ $h ] ?? '';
+        if ( isset( $map[ $h ] ) ) return $map[ $h ];
+
+        // Match header against the site's dealer taxonomies (slug, singular or plural label)
+        foreach ( $this->dealerTaxonomies() as $slug => $tax ) {
+            $candidates = [ $slug, strtolower( $tax->labels->name ), strtolower( $tax->labels->singular_name ) ];
+            if ( in_array( $h, $candidates, true ) ) return self::TAX_PREFIX . $slug;
+        }
+        return '';
     }
 
     /** Call Google Geocoding API. Always returns an array with 'success' key. On failure, 'error' explains why. */
