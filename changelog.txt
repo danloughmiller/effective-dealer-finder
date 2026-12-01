@@ -1,3 +1,8 @@
+2.5.0
+-----
++ Removed the bundled Meta Box library; dealer fields now use a minimal built-in meta box
++ The plugin no longer provides Meta Box (rwmb_*) functions or the rwmb_meta_boxes filter to other code
+
 2.0.0
 -----
 + New filter types added for new site

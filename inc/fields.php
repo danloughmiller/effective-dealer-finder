@@ -1,7 +1,11 @@
 <?php
 
-function effdf_add_dealer_metabox( $meta_boxes ) {
+/**
+ * Returns the dealer meta box definitions rendered and saved by metabox.php.
+ */
+function effdf_get_dealer_metaboxes() {
 	$prefix = 'dealer_';
+	$meta_boxes = array();
 
 
 	$fields = array();
@@ -23,8 +27,12 @@ function effdf_add_dealer_metabox( $meta_boxes ) {
 	);
 
 	$additional_fields = apply_filters('EFFDF_ENABLE_EXTENDED_ADDRESS_FIELDS', array());
+	$show_field = function($field) use ($additional_fields) {
+		return $additional_fields===true
+			|| (is_array($additional_fields) && (in_array('address', $additional_fields) || in_array($field, $additional_fields)));
+	};
 
-	if ($additional_fields===true || (is_array($additional_fields) && in_array('address', $additional_fields))) {
+	if ($show_field('address')) {
 		$fields[] = array('id'=>$prefix.'address',
 			'type'=>'text',
 			'name'=>esc_html__('Address', 'effdf'),
@@ -36,27 +44,27 @@ function effdf_add_dealer_metabox( $meta_boxes ) {
 		);
 	}
 
-	if ($additional_fields===true || (is_array($additional_fields) && in_array('address', $additional_fields) || in_array('city', $additional_fields))) {
+	if ($show_field('city')) {
 		$fields[] = array('id'=>$prefix.'city',
 				'type'=>'text',
 				'name'=>esc_html__('City', 'effdf'),
 		);
 	}
 
-	if ($additional_fields===true || (is_array($additional_fields) && in_array('address', $additional_fields) || in_array('state', $additional_fields))) {
+	if ($show_field('state')) {
 		$fields[] = array('id'=>$prefix.'state',
 				'type'=>'text',
 				'name'=>esc_html__('State', 'effdf'),
 		);
 	}
-	if ($additional_fields===true || (is_array($additional_fields) && in_array('address', $additional_fields) || in_array('postal_code', $additional_fields))) {
+	if ($show_field('postal_code')) {
 		$fields[] = array('id'=>$prefix.'postal_code',
 				'type'=>'text',
 				'name'=>esc_html__('Postal Code', 'effdf'),
 		);
 	}
 
-	if ($additional_fields===true || (is_array($additional_fields) && in_array('address', $additional_fields) || in_array('country', $additional_fields))) {
+	if ($show_field('country')) {
 		$fields[] = array('id'=>$prefix.'country',
 			'type'=>'text',
 			'name'=>esc_html__('Country', 'effdf'),
@@ -114,11 +122,9 @@ function effdf_add_dealer_metabox( $meta_boxes ) {
 		'post_types' => array('dealer'),
 		'context' => 'advanced',
 		'priority' => 'default',
-		'autosave' => 'false',
 		'fields' => $fields
     );
     
     $meta_boxes = apply_filters('EFFDF_ADD_DEALER_METABOX', $meta_boxes, $prefix);
 	return $meta_boxes;
 }
-add_filter( 'rwmb_meta_boxes', 'effdf_add_dealer_metabox' );
