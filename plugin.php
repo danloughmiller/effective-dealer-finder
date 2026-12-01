@@ -3,7 +3,7 @@
 Plugin Name: Effective Dealer Finder
 Plugin URI: 
 Description: 
-Version: 2.4.0
+Version: 2.4.1
 Author: Daniel Loughmiller / EffectWebAgency
 Author URI: 
 Text Domain: 

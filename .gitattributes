@@ -1,0 +1,3 @@
+# Excluded from the release zip built by .github/workflows/release.yml
+/.github        export-ignore
+/.gitattributes export-ignore
