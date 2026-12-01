@@ -3,17 +3,16 @@
 Plugin Name: Effective Dealer Finder
 Plugin URI: 
 Description: 
-Version: 2.4.1
+Version: 2.5.0
 Author: Daniel Loughmiller / EffectWebAgency
 Author URI: 
 Text Domain: 
 Domain Path: 
 */
 
-require_once('lib/meta-box-master/meta-box.php');
-
 require_once('inc/post_types.php');
 require_once('inc/fields.php');
+require_once('inc/metabox.php');
 require_once('inc/google-maps/google-maps.php');
 
 require_once('inc/enqueue.php');
