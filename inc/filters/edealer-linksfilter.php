@@ -44,7 +44,7 @@ class EffectiveDealer_LinksFilter extends EffectiveDealer_Filter
 	protected function renderElement()
 	{
 		$ret = '';
-        $ret .= '<input type=hidden name="' . $this->getFieldName() . '" value="' . $this->selected . '" />';
+        $ret .= '<input type=hidden name="' . $this->getFieldName() . '" value="' . esc_attr($this->selected) . '" />';
 		$ret .= '<ul data-name="' . $this->getFieldName() . '">';
 		
 
