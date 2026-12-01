@@ -4,6 +4,8 @@ on:
   push:
     tags:
       - 'v*'
+  # Manual run: tags the default branch as v<plugin.php version> and releases it.
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -17,14 +19,31 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Verify tag matches plugin version
+      - name: Resolve release tag
+        id: tag
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           plugin_version=$(sed -n 's/^Version:[[:space:]]*//p' plugin.php | tr -d '\r')
-          tag_version="${GITHUB_REF_NAME#v}"
-          if [ "$plugin_version" != "$tag_version" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match the plugin.php version ($plugin_version)"
-            exit 1
+          tag="v$plugin_version"
+
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            if [ "$GITHUB_REF_NAME" != "$tag" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match the plugin.php version ($plugin_version)"
+              exit 1
+            fi
+          else
+            if [ "$GITHUB_REF_NAME" != "$DEFAULT_BRANCH" ]; then
+              echo "::error::Manual releases must be run from $DEFAULT_BRANCH"
+              exit 1
+            fi
+            if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
+              echo "::error::Tag $tag already exists; bump the version in plugin.php first"
+              exit 1
+            fi
           fi
+
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       # Files marked export-ignore in .gitattributes are left out of the zip.
       - name: Build plugin zip
@@ -33,4 +52,6 @@ jobs:
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "$PLUGIN_SLUG.zip" --title "$GITHUB_REF_NAME" --generate-notes
+          TAG: ${{ steps.tag.outputs.tag }}
+        # Creates the tag at this commit when it does not exist yet (manual runs).
+        run: gh release create "$TAG" "$PLUGIN_SLUG.zip" --title "$TAG" --target "$GITHUB_SHA" --generate-notes
