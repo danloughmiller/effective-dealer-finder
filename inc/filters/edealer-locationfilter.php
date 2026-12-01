@@ -13,20 +13,32 @@ class EffectiveDealer_LocationFilter extends EffectiveDealer_Filter
     {
         parent::__construct($id, $title, $placeholder);
 
-        $this->currentValue=$currentValue;
-        $this->currentLat=$currentLat;
-        $this->currentLng=$currentLng;
+        // These values typically come straight from the request, so sanitize them here.
+        $this->currentValue = is_string($currentValue) ? sanitize_text_field($currentValue) : '';
+        $this->currentLat = self::sanitizeCoordinate($currentLat);
+        $this->currentLng = self::sanitizeCoordinate($currentLng);
         $this->maxDistance = $maxDistance;
         $this->maxResults = $maxResults;
 
         $this->_renderTitle=false;
     }
 
+    /**
+     * Returns the coordinate as a float, or an empty string if it is not a finite number.
+     */
+    protected static function sanitizeCoordinate($value)
+    {
+        if (!is_numeric($value) || !is_finite((float) $value))
+            return '';
+
+        return (float) $value;
+    }
+
     protected function renderElement()
     {
-        $html = '<input class="effdf_location_search" disabled placeholder="'. $this->placeholder . '" name="edealer_filter[location][ds]" type="text" value="' . $this->currentValue . '" />';
-        $html .= '<input class="ds-lat" name="edealer_filter[location][lat]" type="hidden" value="' . $this->currentLat . '" />';
-        $html .= '<input class="ds-lng" name="edealer_filter[location][lng]" type="hidden" value="' . $this->currentLng . '" />';
+        $html = '<input class="effdf_location_search" disabled placeholder="'. esc_attr($this->placeholder) . '" name="edealer_filter[location][ds]" type="text" value="' . esc_attr($this->currentValue) . '" />';
+        $html .= '<input class="ds-lat" name="edealer_filter[location][lat]" type="hidden" value="' . esc_attr($this->currentLat) . '" />';
+        $html .= '<input class="ds-lng" name="edealer_filter[location][lng]" type="hidden" value="' . esc_attr($this->currentLng) . '" />';
         return $html;
     }
 
@@ -66,21 +78,24 @@ class EffectiveDealer_LocationFilter extends EffectiveDealer_Filter
     {
         global $wpdb;
         $sql = "SELECT wp_posts.ID, pm1.meta_value as lat, pm2.meta_value as lng,
-			3959 
-			   * acos( cos( radians($lat) ) 
-               * cos( radians(pm1.meta_value) ) 
-               * cos( radians(pm2.meta_value) - radians($lng)) + sin(radians($lat)) 
+			3959
+			   * acos( cos( radians(%f) )
+               * cos( radians(pm1.meta_value) )
+               * cos( radians(pm2.meta_value) - radians(%f)) + sin(radians(%f))
                * sin( radians(pm1.meta_value))) as distance_miles
-			FROM " . $wpdb->prefix. 'posts as wp_posts
-			INNER JOIN ' . $wpdb->prefix . 'postmeta as pm1 ON pm1.post_id = wp_posts.ID AND pm1.meta_key=\'dealer_latitude\' 
-			INNER JOIN ' . $wpdb->prefix . 'postmeta as pm2 ON pm2.post_id = wp_posts.ID AND pm2.meta_key=\'dealer_longitude\'
-            WHERE post_type=\'' . $post_type . '\' AND post_status=\'publish\' 
-            
-            
-			ORDER BY distance_miles
-            ' . (!empty($maxResults)?'LIMIT ' . $maxResults:'') ;
-        
-        $results = $wpdb->get_results($sql);
+			FROM {$wpdb->posts} as wp_posts
+			INNER JOIN {$wpdb->postmeta} as pm1 ON pm1.post_id = wp_posts.ID AND pm1.meta_key='dealer_latitude'
+			INNER JOIN {$wpdb->postmeta} as pm2 ON pm2.post_id = wp_posts.ID AND pm2.meta_key='dealer_longitude'
+            WHERE post_type=%s AND post_status='publish'
+			ORDER BY distance_miles";
+        $params = array($lat, $lng, $lat, $post_type);
+
+        if (!empty($maxResults)) {
+            $sql .= ' LIMIT %d';
+            $params[] = absint($maxResults);
+        }
+
+        $results = $wpdb->get_results($wpdb->prepare($sql, $params));
         
         $ids = array();
         foreach ($results as $r) {

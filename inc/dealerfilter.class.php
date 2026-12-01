@@ -65,7 +65,7 @@ class EffectiveDealer_Filters
 			$ret .= '	<button class="edealers-button edealers-button-update-filter" type="submit">' . self::_('update_filters') . '</button>';
 
 		if (!empty(self::_('reset_filters')))
-			$ret .= '	<a class="edealers-button edealers-button-reset-filter" href="' . parse_url($_SERVER["REQUEST_URI"], PHP_URL_PATH) . '">' . self::_('reset_filters') . '</a>';
+			$ret .= '	<a class="edealers-button edealers-button-reset-filter" href="' . esc_url(parse_url($_SERVER["REQUEST_URI"], PHP_URL_PATH)) . '">' . self::_('reset_filters') . '</a>';
 		
 		$ret .= '<div class="edf-loader-container"><div class="edf-loader">Loading...</div></div>';
 
